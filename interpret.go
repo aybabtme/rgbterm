@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // MaxEscapeCodeLen is the maximum number of bytes that the contents of an escape
@@ -167,7 +168,14 @@ func InterpretStr(s string) string {
 //
 // See Interpret for a description of color escapes.
 type InterpretingWriter struct {
-	p *io.PipeWriter
+	*writerState
+}
+
+// Keep the lazy initialization and the pipe shared by copies of a writer.
+type writerState struct {
+	once sync.Once
+	dst  io.Writer
+	p    *io.PipeWriter
 }
 
 // NewColorTemplateWriter creates a ColorTemplateWriter that writes to
@@ -175,11 +183,7 @@ type InterpretingWriter struct {
 //
 // See Interpret for a description of color escapes.
 func NewInterpretingWriter(w io.Writer) InterpretingWriter {
-	pr, pw := io.Pipe()
-
-	go Interpret(bufio.NewReader(pr), w)
-
-	return InterpretingWriter{p: pw}
+	return InterpretingWriter{&writerState{dst: w}}
 }
 
 // Write writes to the underlying io.Writer while substituting the
@@ -187,6 +191,11 @@ func NewInterpretingWriter(w io.Writer) InterpretingWriter {
 //
 // See Interpret for a description of color escapes.
 func (tw InterpretingWriter) Write(p []byte) (n int, err error) {
+	tw.once.Do(func() {
+		pr, pw := io.Pipe()
+		tw.p = pw
+		go Interpret(bufio.NewReader(pr), tw.dst)
+	})
 	return tw.p.Write(p)
 }
 
