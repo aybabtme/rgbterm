@@ -2,6 +2,7 @@ package rgbterm
 
 import (
 	"bytes"
+	"io"
 	"testing"
 )
 
@@ -228,4 +229,28 @@ func TestParseBgEscape(t *testing.T) {
 	if bg[0] != 0xff || bg[1] != 0xfe || bg[2] != 0xfd {
 		t.FailNow()
 	}
+}
+
+func TestDefaultWritersStartOnFirstWrite(t *testing.T) {
+	for _, w := range []io.Writer{ColorOut, ColorErr} {
+		if w.(InterpretingWriter).p != nil {
+			t.Error("default writer started a pipe before its first write")
+		}
+	}
+}
+
+func TestInterpretingWriterCopiesSharePipe(t *testing.T) {
+	var out bytes.Buffer
+	w := NewInterpretingWriter(&out)
+	copy := w
+	if _, err := io.WriteString(w, "{#ff"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(copy, "0000}red"); err != nil {
+		t.Fatal(err)
+	}
+	if w.p == nil || w.p != copy.p {
+		t.Fatal("expected a single pipe for both writes")
+	}
+	w.p.Close()
 }
